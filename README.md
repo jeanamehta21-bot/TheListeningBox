@@ -211,3 +211,30 @@ python weather_sync.py
 The sync retrieves the previous seven days plus the near-term forecast and stores hourly temperature, humidity, precipitation, wind speed, and weather code in a separate SQLite table. Re-run it periodically to refresh the history. No coordinates are committed to the public repository.
 
 The review queue, timeline, activity charts, species index, and yearly summary are based on existing database fields. They do not yet provide audio playback, spectrograms, photo galleries, verified eBird exports, live streaming, or ecological health scores. Those require additional validated data and/or services and should not be represented as available until implemented and tested.
+
+## Automatic startup on the Raspberry Pi
+
+After the base install and after connecting the USB microphone, run:
+
+    bash scripts/setup_services.sh
+
+The setup script lists ALSA devices, asks which device to use, and performs a real three-second microphone test. It stops without installing services if the test fails. It then installs two systemd services:
+
+- listening-box.service: records a 30-second WAV every 10 minutes and saves measurements/database rows.
+- listening-box-dashboard.service: runs the local Flask research dashboard.
+
+The dashboard bind prompt defaults to 0.0.0.0 for access from another device on the same trusted network. Choose 127.0.0.1 for Pi-only access. Never forward port 5000 to the public internet.
+
+Check both services:
+
+    sudo systemctl status listening-box.service
+    sudo systemctl status listening-box-dashboard.service
+    journalctl -u listening-box.service -f
+
+Open http://PI_IP:5000 from a device on the same trusted network, replacing PI_IP with the address shown by hostname -I. The Station Health page checks the scheduler, latest saved recording file, and free storage. A successful microphone test confirms that audio can be recorded; it does not confirm that the microphone is positioned well for bird calls.
+
+BirdNET and YAMNet remain disabled on the Raspberry Pi by default. Record first; analyze copies of the WAV files on a capable computer. Back up data/listeningbox.db and recordings/ before replacing code or storage.
+
+To stop automatic recording:
+
+    sudo systemctl disable --now listening-box.service listening-box-dashboard.service
