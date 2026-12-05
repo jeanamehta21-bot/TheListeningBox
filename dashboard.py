@@ -1,9 +1,12 @@
 from collections import Counter
 from datetime import datetime
 
-from flask import Flask, jsonify, render_template_string
+from flask import Flask, abort, jsonify, render_template_string, send_file
 
-from config import HOST, PORT
+from config import HOST, PORT, RECORDINGS_DIR
+from pathlib import Path
+from database import get_connection
+from station_health import get_station_health
 from database import (
     initialize_database,
     recent_detections,
@@ -143,6 +146,7 @@ td strong { font-weight: 700; }
   margin-top: 18px; padding: 14px 16px; border-radius: 13px;
   background: #edf4f1; color: #58716d; font-size: 11px;
 }
+audio.recording-player { width: 190px; height: 34px; vertical-align: middle; }
 .footer { color: #8a9b98; font-size: 11px; text-align: center; padding-top: 25px; }
 @media (max-width: 850px) {
   .hero, .columns { grid-template-columns: 1fr; }
@@ -183,7 +187,7 @@ td strong { font-weight: 700; }
         <div class="brand-sub">Acoustic biodiversity monitor</div>
       </div>
     </div>
-    <div class="status"><span class="dot"></span> Local monitoring station</div>
+    <div class="status"><span class="dot" style="background: {{ '#3b9b78' if station_health.status == 'healthy' else '#d39a43' if station_health.status == 'attention' else '#c65d5d' }}"></span> {{ 'Station healthy' if station_health.status == 'healthy' else 'Station needs attention' if station_health.status == 'attention' else 'Station offline' }}</div>
   </header>
 
   <section class="hero">
@@ -198,7 +202,7 @@ td strong { font-weight: 700; }
         <div class="side-number">{{ latest_recording }}</div>
         <div class="side-note">{{ latest_recording_note }}</div>
       </div>
-      <div class="side-note" style="margin-top:18px">Recording history shown below is read from the existing Listening Box database.</div>
+      <div class="side-note" style="margin-top:18px">Scheduler: {{ 'active' if station_health.scheduler_active else 'not active' }} · Latest audio file: {{ 'available' if station_health.latest_recording_exists else 'missing' }}{% if station_health.disk_free_gb is not none %} · {{ station_health.disk_free_gb }} GB free{% endif %}</div>
     </div>
   </section>
 
@@ -291,11 +295,12 @@ td strong { font-weight: 700; }
       {% if recordings %}
       <div class="table-scroll">
         <table>
-          <thead><tr><th>Started</th><th>Duration (s)</th><th>Size (bytes)</th><th>Relative level</th><th>RMS amplitude</th><th>Peak amplitude</th><th>Pi CPU (°C)</th></tr></thead>
+          <thead><tr><th>Started</th><th>Listen</th><th>Duration (s)</th><th>Size (bytes)</th><th>Relative level</th><th>RMS amplitude</th><th>Peak amplitude</th><th>Pi CPU (°C)</th></tr></thead>
           <tbody>
           {% for r in recordings %}
           <tr>
             <td>{{ r.started_at }}</td>
+            <td><audio class="recording-player" controls preload="none" src="{{ url_for('recording_audio', recording_id=r.id) }}">Audio playback is not supported by this browser.</audio></td>
             <td>{{ r.duration_seconds if r.duration_seconds is not none else "—" }}</td>
             <td>{{ r.size_bytes if r.size_bytes is not none else "—" }}</td>
             <td>{{ r.sound_level if r.sound_level else "—" }}</td>
@@ -382,7 +387,10 @@ def _dashboard_context():
         latest_recording = "—"
         latest_recording_note = "No saved recordings yet"
 
+    station_health = get_station_health()
+
     return {
+        "station_health": station_health,
         "detections": detections,
         "recordings": recordings,
         "species_count": len(labels),
@@ -397,6 +405,26 @@ def _dashboard_context():
 @app.route("/")
 def index():
     return render_template_string(HTML, **_dashboard_context())
+
+
+@app.route("/recordings/<int:recording_id>/audio")
+def recording_audio(recording_id):
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT file_path FROM recordings WHERE id = ?", (recording_id,)
+        ).fetchone()
+    if row is None:
+        abort(404)
+    audio_path = Path(row["file_path"]).resolve()
+    recordings_root = RECORDINGS_DIR.resolve()
+    if not audio_path.is_relative_to(recordings_root) or not audio_path.is_file():
+        abort(404)
+    return send_file(audio_path, mimetype="audio/wav", as_attachment=False, conditional=True)
+
+
+@app.route("/api/station-health")
+def api_station_health():
+    return jsonify(get_station_health())
 
 
 @app.route("/api/detections")
