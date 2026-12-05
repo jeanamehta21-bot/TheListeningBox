@@ -54,9 +54,19 @@ def init_research_tables():
         CREATE TABLE IF NOT EXISTS weather_observations(
           observed_at TEXT PRIMARY KEY,
           temperature_c REAL, relative_humidity REAL, precipitation_mm REAL,
-          wind_speed_kmh REAL, weather_code INTEGER, synced_at TEXT NOT NULL
+          wind_speed_kmh REAL, weather_code INTEGER, synced_at TEXT NOT NULL,
+          cloud_cover_pct REAL, wind_direction_deg REAL, wind_gusts_kmh REAL,
+          surface_pressure_hpa REAL, dew_point_c REAL, rain_mm REAL
+        );
+        CREATE TABLE IF NOT EXISTS daily_sun_times(
+          observed_date TEXT PRIMARY KEY, sunrise TEXT, sunset TEXT, synced_at TEXT NOT NULL
         );
         """)
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(weather_observations)")}
+        for name in ("cloud_cover_pct", "wind_direction_deg", "wind_gusts_kmh",
+                     "surface_pressure_hpa", "dew_point_c", "rain_mm"):
+            if name not in existing:
+                conn.execute(f"ALTER TABLE weather_observations ADD COLUMN {name} REAL")
 
 @research.before_app_request
 def ensure_research_tables():
@@ -128,9 +138,11 @@ def insights():
 def weather():
     with get_connection() as c:
         rows=[dict(r) for r in c.execute("SELECT * FROM weather_observations ORDER BY observed_at DESC LIMIT 168")]
+        sun_times=[dict(r) for r in c.execute("SELECT * FROM daily_sun_times ORDER BY observed_date DESC LIMIT 8")]
     body="""<section class="panel"><div class="eyebrow">Weather source</div><h2>Open-Meteo · hourly regional estimates</h2>{% if configured %}<p>Monitoring-site coordinates are configured. Latest saved weather: {{rows[0].observed_at if rows else "not synced yet"}}.</p>{% else %}<p>Weather is waiting for a monitoring-site location. Add latitude and longitude to config.py. Use the actual Listening Box site, not your home address unless that is where it is installed.</p>{% endif %}<p class="muted">Weather is regional model data, not a sensor reading at the microphone. The sync script stores hourly temperature, humidity, precipitation, wind and weather code. Run <code>python weather_sync.py</code> on a computer with internet access.</p></section>
-    <section class="panel"><h2>Recent hourly conditions</h2>{% if rows %}<table><tr><th>Time</th><th>Temp °C</th><th>Humidity</th><th>Rain mm</th><th>Wind km/h</th><th>Code</th></tr>{% for r in rows %}<tr><td>{{r.observed_at}}</td><td>{{r.temperature_c}}</td><td>{{r.relative_humidity}}</td><td>{{r.precipitation_mm}}</td><td>{{r.wind_speed_kmh}}</td><td>{{r.weather_code}}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No weather history has been synced yet.</p>{% endif %}</section>"""
-    return page("Weather","Weather-aware analysis starts only after the monitoring site is configured.",body,configured=LATITUDE is not None and LONGITUDE is not None,rows=rows)
+    <section class="panel"><h2>Sunrise and sunset</h2>{% if sun_times %}<table><tr><th>Date</th><th>Sunrise</th><th>Sunset</th></tr>{% for s in sun_times %}<tr><td>{{s.observed_date}}</td><td>{{s.sunrise}}</td><td>{{s.sunset}}</td></tr>{% endfor %}</table>{% else %}<p class="muted">Sunrise and sunset will appear after the next weather sync.</p>{% endif %}</section>
+    <section class="panel"><h2>Recent hourly conditions</h2>{% if rows %}<table><tr><th>Time</th><th>Temp °C</th><th>Humidity</th><th>Precipitation mm</th><th>Wind km/h</th><th>Gusts km/h</th><th>Direction °</th><th>Cloud %</th><th>Pressure hPa</th><th>Dew point °C</th><th>Rain mm</th><th>Code</th></tr>{% for r in rows %}<tr><td>{{r.observed_at}}</td><td>{{r.temperature_c}}</td><td>{{r.relative_humidity}}</td><td>{{r.precipitation_mm}}</td><td>{{r.wind_speed_kmh}}</td><td>{{r.wind_gusts_kmh}}</td><td>{{r.wind_direction_deg}}</td><td>{{r.cloud_cover_pct}}</td><td>{{r.surface_pressure_hpa}}</td><td>{{r.dew_point_c}}</td><td>{{r.rain_mm}}</td><td>{{r.weather_code}}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No weather history has been synced yet.</p>{% endif %}</section>"""
+    return page("Weather","Weather-aware analysis starts only after the monitoring site is configured.",body,configured=LATITUDE is not None and LONGITUDE is not None,rows=rows,sun_times=sun_times)
 
 @research.get("/year")
 def year():
