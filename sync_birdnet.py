@@ -112,9 +112,11 @@ class PiSync:
                 LOG.info("Pi database import: %s", result)
 
     def cycle(self):
-        copied = self.transfer_recordings()
-        if copied:
-            self.analyze_new_recordings()
+        self.transfer_recordings()
+        # Always scan the local archive. This recovers recordings that were
+        # transferred during a cycle whose analysis later failed.
+        # analyze_recordings.py skips files that already have normalized CSVs.
+        self.analyze_new_recordings()
         # Re-run the idempotent importer every cycle so interrupted imports recover.
         self.upload_results_and_import()
 
