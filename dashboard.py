@@ -1,17 +1,15 @@
 from collections import Counter
 from datetime import datetime
 
-from flask import Flask, jsonify, render_template_string
+from flask import Flask, abort, jsonify, render_template_string, send_file
+from pathlib import Path
 
-from config import HOST, PORT
-from database import (
-    initialize_database,
-    recent_detections,
-    recent_recordings,
-)
+from config import HOST, PORT, RECORDINGS_DIR
+from database import get_connection
+from station_health import get_station_health
+from database import initialize_database, recent_detections, recent_recordings
 
 app = Flask(__name__)
-
 from research_dashboard import research
 app.register_blueprint(research)
 
@@ -21,301 +19,196 @@ HTML = """
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#102b2b">
-<title>The Listening Box</title>
+<meta name="theme-color" content="#f4f1e8">
+<title>The Listening Box — Field journal</title>
 <style>
 :root {
   color-scheme: light;
-  --ink: #193334;
-  --muted: #6b8180;
-  --line: #dce8e5;
-  --paper: #f3f7f5;
-  --card: #ffffff;
-  --teal: #187c73;
-  --teal-dark: #105c57;
-  --mint: #e4f2ed;
-  --gold: #e8b85c;
-  --shadow: 0 10px 30px rgba(22, 58, 54, .06);
+  --paper: #f4f1e8;
+  --surface: #fbfaf6;
+  --surface-alt: #eeece2;
+  --ink: #202b22;
+  --muted: #74796d;
+  --line: #d9d8ca;
+  --green: #355b43;
+  --green-soft: #e5eadf;
+  --rust: #a65f3d;
+  --gold: #b68a4a;
+  --serif: Georgia, "Times New Roman", serif;
+  --sans: "Avenir Next", Avenir, "Segoe UI", sans-serif;
 }
 * { box-sizing: border-box; }
-body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  line-height: 1.5;
-}
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.6 var(--sans); }
 a { color: inherit; }
-.shell { max-width: 1440px; margin: 0 auto; padding: 28px clamp(16px, 3vw, 42px) 48px; }
-.topbar {
-  display: flex; justify-content: space-between; align-items: center;
-  gap: 20px; margin-bottom: 26px;
+.shell { max-width: 1240px; margin: 0 auto; padding: 0 38px 54px; }
+.masthead { min-height: 78px; display:flex; align-items:center; justify-content:space-between; gap:20px; border-bottom:1px solid var(--line); }
+.brand { display:flex; align-items:baseline; gap:12px; }
+.brand-name { font: 600 18px/1 var(--serif); letter-spacing:-.02em; }
+.brand-sub { color:var(--muted); font-size:10px; letter-spacing:.13em; text-transform:uppercase; }
+.status { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:11px; letter-spacing:.04em; }
+.dot { width:7px; height:7px; border-radius:50%; background:#6d896c; }
+.intro { display:grid; grid-template-columns:minmax(0,1fr) 230px; gap:44px; align-items:end; padding:56px 0 42px; }
+.kicker { color:var(--rust); font-size:10px; font-weight:700; letter-spacing:.17em; text-transform:uppercase; }
+h1 { max-width:700px; margin:12px 0 13px; font:400 clamp(38px,5.5vw,66px)/.99 var(--serif); letter-spacing:-.045em; }
+.intro-copy { max-width:620px; margin:0; color:#60675c; font-size:14px; line-height:1.8; }
+.latest { border-left:1px solid var(--line); padding:5px 0 5px 22px; }
+.meta-label,.section-kicker { color:var(--muted); font-size:9px; font-weight:700; letter-spacing:.15em; text-transform:uppercase; }
+.latest-time { margin:7px 0 2px; font:400 34px/1 var(--serif); }
+.latest-note { color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+.nav { display:flex; flex-wrap:wrap; gap:0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); margin-bottom:44px; }
+.nav a { padding:13px 17px 12px 0; margin-right:22px; text-decoration:none; color:var(--muted); font-size:10px; letter-spacing:.07em; text-transform:uppercase; }
+.nav a:hover,.nav a:first-child { color:var(--green); }
+.section { margin:0 0 44px; }
+.section-head { display:flex; justify-content:space-between; align-items:baseline; gap:16px; margin-bottom:17px; padding-bottom:11px; border-bottom:1px solid var(--line); }
+.section-head h2 { margin:0; font:400 25px/1.15 var(--serif); letter-spacing:-.025em; }
+.section-head p { margin:0; color:var(--muted); font-size:11px; }
+.stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.stat { padding:17px 20px 18px 0; margin-right:20px; border-right:1px solid var(--line); }
+.stat:last-child { border:0; margin:0; }
+.stat-label { color:var(--muted); font-size:9px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; }
+.stat-value { margin-top:5px; font:400 34px/1.1 var(--serif); font-variant-numeric:tabular-nums; }
+.stat-note { margin-top:4px; color:var(--muted); font-size:10px; }
+.analysis-grid { display:grid; grid-template-columns:1.1fr .9fr; gap:42px; }
+.plain-panel { min-width:0; }
+.panel-title { margin:0 0 6px; font:400 19px/1.25 var(--serif); }
+.panel-caption { margin:0; color:var(--muted); font-size:11px; }
+.chart { display:flex; align-items:end; gap:7px; height:150px; padding:22px 0 0; border-bottom:1px solid var(--line); }
+.bar-wrap { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; justify-content:end; align-items:center; gap:7px; }
+.bar { width:min(100%,24px); min-height:2px; background:var(--green); }
+.bar-label { color:var(--muted); font-size:9px; }
+.species-list { margin-top:19px; }
+.species-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 14px; margin-bottom:15px; font-size:12px; }
+.species-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.species-count { color:var(--muted); font-variant-numeric:tabular-nums; }
+.track { grid-column:1/-1; height:3px; background:#e4e2d7; }
+.fill { height:100%; background:var(--green); }
+.table-wrap { border-top:1px solid var(--line); overflow-x:auto; }
+.table-top { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:0 0 13px; }
+.table-top h3 { margin:0; font:400 19px var(--serif); }
+.search { width:220px; max-width:48%; border:0; border-bottom:1px solid #b9b9aa; border-radius:0; padding:7px 2px; background:transparent; color:var(--ink); font:12px var(--sans); outline-offset:3px; }
+table { width:100%; border-collapse:collapse; min-width:680px; }
+th,td { padding:12px 13px 12px 0; text-align:left; border-bottom:1px solid #e3e1d7; font-size:11px; vertical-align:middle; }
+th { color:var(--muted); font-size:9px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
+td strong { font-weight:650; }
+.pill { color:var(--green); font-size:9px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+.muted { color:var(--muted); }
+audio.recording-player { width:175px; height:30px; vertical-align:middle; }
+.empty { padding:23px 0; color:var(--muted); font:italic 15px var(--serif); }
+.note { margin-top:22px; padding:14px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); color:var(--muted); font-size:10px; line-height:1.8; }
+.note strong { color:var(--ink); font-weight:650; }
+.footer { padding-top:24px; color:var(--muted); font-size:9px; letter-spacing:.12em; text-transform:uppercase; }
+@media(max-width:760px) {
+ .shell { padding:0 20px 38px; }
+ .intro { grid-template-columns:1fr; gap:24px; padding:40px 0 30px; }
+ .latest { border-left:0; border-top:1px solid var(--line); padding:14px 0 0; }
+ .analysis-grid { grid-template-columns:1fr; gap:30px; }
+ .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .stat:nth-child(2) { border-right:0; }
+ .stat:nth-child(3),.stat:nth-child(4) { border-top:1px solid var(--line); }
+ .nav { margin-bottom:32px; }
+ .nav a { margin-right:15px; padding:11px 0; }
 }
-.brand { display: flex; align-items: center; gap: 13px; }
-.mark {
-  width: 44px; height: 44px; display: grid; place-items: center;
-  border-radius: 14px; color: white; background: var(--teal);
-  font-size: 21px; box-shadow: 0 7px 16px rgba(24,124,115,.2);
-}
-.brand-name { font-size: 15px; font-weight: 800; letter-spacing: .11em; text-transform: uppercase; }
-.brand-sub { color: var(--muted); font-size: 12px; margin-top: 1px; }
-.status {
-  display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--card);
-  color: var(--muted); font-size: 12px; font-weight: 650;
-}
-.dot { width: 8px; height: 8px; border-radius: 50%; background: #75a99a; }
-.hero {
-  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(240px, .8fr);
-  gap: 22px; margin-bottom: 22px;
-}
-.hero-main {
-  padding: clamp(24px, 4vw, 42px); border-radius: 22px;
-  color: #f3fbf7; background: linear-gradient(125deg, #123b39, #176d64);
-  box-shadow: var(--shadow); position: relative; overflow: hidden;
-}
-.hero-main:after {
-  content: ""; position: absolute; width: 260px; height: 260px; right: -75px; top: -115px;
-  border: 1px solid rgba(255,255,255,.13); border-radius: 50%;
-  box-shadow: 0 0 0 28px rgba(255,255,255,.035), 0 0 0 58px rgba(255,255,255,.025);
-}
-.eyebrow { text-transform: uppercase; letter-spacing: .15em; font-size: 10px; font-weight: 800; opacity: .72; }
-h1 { margin: 9px 0 8px; font-size: clamp(29px, 4vw, 43px); letter-spacing: -.04em; line-height: 1.08; }
-.hero-main p { max-width: 620px; margin: 0; color: #d0e5df; font-size: 14px; }
-.hero-side {
-  background: var(--card); border: 1px solid var(--line); border-radius: 22px;
-  padding: 23px; box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: space-between;
-}
-.side-label { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
-.side-number { font-size: 38px; font-weight: 780; letter-spacing: -.05em; margin: 7px 0 2px; }
-.side-note { color: var(--muted); font-size: 12px; }
-.nav { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 22px; }
-.nav a {
-  text-decoration: none; padding: 8px 13px; border: 1px solid var(--line);
-  border-radius: 999px; background: rgba(255,255,255,.65); color: var(--muted);
-  font-size: 12px; font-weight: 700;
-}
-.nav a:first-child { background: var(--mint); color: var(--teal-dark); border-color: #c6e1d7; }
-.section-head { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin: 28px 0 13px; }
-.section-head h2 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
-.section-head p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
-.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
-.card {
-  min-width: 0; background: var(--card); border: 1px solid var(--line);
-  border-radius: 17px; padding: 18px; box-shadow: var(--shadow);
-}
-.kpi-label { color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
-.kpi-value { font-size: 28px; font-weight: 800; letter-spacing: -.04em; margin-top: 7px; }
-.kpi-foot { color: var(--muted); font-size: 11px; margin-top: 2px; }
-.columns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, .85fr); gap: 16px; }
-.chart { display: flex; align-items: end; gap: 8px; height: 145px; padding: 15px 2px 0; }
-.bar-wrap { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: end; align-items: center; gap: 7px; }
-.bar {
-  width: min(100%, 34px); min-height: 3px; border-radius: 7px 7px 3px 3px;
-  background: linear-gradient(180deg, #5db5a0, #187c73);
-}
-.bar-label { color: var(--muted); font-size: 10px; }
-.species-list { display: grid; gap: 13px; margin-top: 13px; }
-.species-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; font-size: 12px; }
-.species-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
-.species-count { color: var(--muted); font-variant-numeric: tabular-nums; }
-.track { grid-column: 1 / -1; height: 5px; border-radius: 99px; background: #edf3f0; overflow: hidden; }
-.fill { height: 100%; border-radius: inherit; background: #65aa98; }
-.table-card { padding: 0; overflow: hidden; }
-.table-top { padding: 17px 18px; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
-.table-top h2 { font-size: 16px; margin: 0; }
-.search {
-  width: min(220px, 48%); border: 1px solid var(--line); border-radius: 9px;
-  padding: 8px 10px; font: inherit; font-size: 12px; background: #fbfdfc; color: var(--ink);
-}
-.table-scroll { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; min-width: 690px; }
-th, td { text-align: left; padding: 12px 16px; border-top: 1px solid #edf2f0; font-size: 12px; white-space: nowrap; }
-th { color: var(--muted); background: #f9fbfa; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
-td strong { font-weight: 700; }
-.pill {
-  display: inline-block; border-radius: 999px; padding: 4px 8px;
-  background: var(--mint); color: var(--teal-dark); font-size: 10px; font-weight: 800;
-}
-.muted { color: var(--muted); }
-.empty { padding: 24px 18px; color: var(--muted); font-size: 13px; }
-.note {
-  margin-top: 18px; padding: 14px 16px; border-radius: 13px;
-  background: #edf4f1; color: #58716d; font-size: 11px;
-}
-.footer { color: #8a9b98; font-size: 11px; text-align: center; padding-top: 25px; }
-@media (max-width: 850px) {
-  .hero, .columns { grid-template-columns: 1fr; }
-  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 480px) {
-  .shell { padding: 18px 13px 32px; }
-  .topbar { align-items: flex-start; }
-  .status { font-size: 10px; }
-  .kpis { gap: 9px; }
-  .card { padding: 14px; }
-  .kpi-value { font-size: 24px; }
-  .table-top { align-items: flex-start; flex-direction: column; }
-  .search { width: 100%; }
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark; --ink: #e2efeb; --muted: #9bb2ac; --line: #294744;
-    --paper: #0d1d1d; --card: #142827; --mint: #1b3c37; --shadow: 0 10px 30px rgba(0,0,0,.15);
-  }
-  .hero-main { background: linear-gradient(125deg, #102d2c, #14574f); }
-  .nav a { background: #142827; }
-  .nav a:first-child { background: #1b3c37; color: #b6e0d1; border-color: #315c53; }
-  .search { background: #102221; color: var(--ink); }
-  th { background: #192f2d; }
-  .track { background: #263d39; }
-  .note { background: #182f2c; color: #a9c4bb; }
+@media(max-width:440px) {
+ .shell { padding-left:15px; padding-right:15px; }
+ .masthead { align-items:flex-start; flex-direction:column; justify-content:center; padding:16px 0; gap:9px; }
+ .brand { flex-wrap:wrap; }
+ .section-head { align-items:flex-start; flex-direction:column; gap:4px; }
+ .stat-value { font-size:29px; }
 }
 </style>
 </head>
 <body>
 <main class="shell">
-  <header class="topbar">
+  <header class="masthead">
     <div class="brand">
-      <div class="mark" aria-hidden="true">◖</div>
-      <div>
-        <div class="brand-name">The Listening Box</div>
-        <div class="brand-sub">Acoustic biodiversity monitor</div>
-      </div>
+      <div class="brand-name">The Listening Box</div>
+      <div class="brand-sub">Field journal · Acoustic biodiversity</div>
     </div>
-    <div class="status"><span class="dot"></span> Local monitoring station</div>
+    <div class="status"><span class="dot" style="background: {{ '#6d896c' if station_health.status == 'healthy' else '#bd8a45' if station_health.status == 'attention' else '#a75d4a' }}"></span>{{ 'Station online' if station_health.status == 'healthy' else 'Station needs attention' if station_health.status == 'attention' else 'Station offline' }}</div>
   </header>
 
-  <section class="hero">
-    <div class="hero-main">
-      <div class="eyebrow">Field station · Soundscape overview</div>
-      <h1>Listen closer.<br>Understand more.</h1>
-      <p>Explore the sounds recorded around your monitoring site, review AI-generated candidates, and follow changes in local acoustic activity.</p>
+  <section class="intro">
+    <div>
+      <div class="kicker">Listening site · Observation log</div>
+      <h1>A closer listen to the living world.</h1>
+      <p class="intro-copy">A record of the soundscape around the monitoring site. Explore saved recordings, examine patterns in candidate bird and wildlife sounds, and keep track of the station itself.</p>
     </div>
-    <div class="hero-side">
-      <div>
-        <div class="side-label">Latest recording</div>
-        <div class="side-number">{{ latest_recording }}</div>
-        <div class="side-note">{{ latest_recording_note }}</div>
-      </div>
-      <div class="side-note" style="margin-top:18px">Recording history shown below is read from the existing Listening Box database.</div>
-    </div>
+    <aside class="latest">
+      <div class="meta-label">Most recent recording</div>
+      <div class="latest-time">{{ latest_recording }}</div>
+      <div class="latest-note">{{ latest_recording_note }}</div>
+      <div class="latest-note" style="margin-top:9px">Scheduler {{ 'running' if station_health.scheduler_active else 'not running' }} · {{ 'audio file saved' if station_health.latest_recording_exists else 'audio file missing' }}{% if station_health.disk_free_gb is not none %} · {{ station_health.disk_free_gb }} GB free{% endif %}</div>
+    </aside>
   </section>
 
   <nav class="nav" aria-label="Dashboard sections">
-    <a href="#overview">Overview</a>
-    <a href="#activity">Activity</a>
-    <a href="#detections">Detections</a>
-    <a href="#recordings">Recordings</a><a href="/activity">Analytics</a><a href="/timeline">Timeline</a><a href="/species">Species</a><a href="/review">Review</a><a href="/insights">Insights</a><a href="/weather">Weather</a><a href="/year">Year in review</a><a href="/health">Station health</a>
+    <a href="#overview">Overview</a><a href="#activity">Activity</a><a href="#detections">Detections</a><a href="#recordings">Recordings</a><a href="/timeline">Timeline</a><a href="/species">Species</a><a href="/review">Review</a><a href="/weather">Weather</a><a href="/health">Station</a>
   </nav>
 
-  <section id="overview">
-    <div class="section-head">
-      <div><h2>Station overview</h2><p>Recent saved activity · not lifetime totals</p></div>
-    </div>
-    <div class="kpis">
-      <div class="card"><div class="kpi-label">Detections shown</div><div class="kpi-value">{{ detections|length }}</div><div class="kpi-foot">Latest 100 database entries</div></div>
-      <div class="card"><div class="kpi-label">Recordings shown</div><div class="kpi-value">{{ recordings|length }}</div><div class="kpi-foot">Latest 30 saved recordings</div></div>
-      <div class="card"><div class="kpi-label">Candidate labels</div><div class="kpi-value">{{ species_count }}</div><div class="kpi-foot">Distinct labels in recent detections</div></div>
-      <div class="card"><div class="kpi-label">Average confidence</div><div class="kpi-value">{{ average_confidence }}</div><div class="kpi-foot">Recent model scores, when available</div></div>
+  <section class="section" id="overview">
+    <div class="section-head"><h2>At a glance</h2><p>Recent saved activity · not lifetime totals</p></div>
+    <div class="stats">
+      <div class="stat"><div class="stat-label">Candidate detections</div><div class="stat-value">{{ detections|length }}</div><div class="stat-note">Latest 100 database entries</div></div>
+      <div class="stat"><div class="stat-label">Recordings</div><div class="stat-value">{{ recordings|length }}</div><div class="stat-note">Latest 30 saved audio files</div></div>
+      <div class="stat"><div class="stat-label">Candidate labels</div><div class="stat-value">{{ species_count }}</div><div class="stat-note">Distinct labels in recent detections</div></div>
+      <div class="stat"><div class="stat-label">Average model score</div><div class="stat-value">{{ average_confidence }}</div><div class="stat-note">Recent scores, when available</div></div>
     </div>
   </section>
 
-  <section id="activity">
-    <div class="section-head"><div><h2>Activity patterns</h2><p>Distribution of the latest saved detections by hour</p></div></div>
-    <div class="columns">
-      <div class="card">
-        <div class="kpi-label">Detections by hour</div>
+  <section class="section" id="activity">
+    <div class="section-head"><h2>Patterns in the recordings</h2><p>Based on saved candidate detections</p></div>
+    <div class="analysis-grid">
+      <div class="plain-panel">
+        <h3 class="panel-title">Activity by hour</h3><p class="panel-caption">Distribution of recent detections by timestamp</p>
         {% if hourly_values %}
         <div class="chart" role="img" aria-label="Bar chart showing recent detections by hour">
           {% for hour, count, height in hourly_values %}
-          <div class="bar-wrap" title="{{ hour }}:00 — {{ count }} detections">
-            <div class="bar" style="height: {{ height }}%"></div>
-            <div class="bar-label">{{ hour }}</div>
-          </div>
+          <div class="bar-wrap" title="{{ hour }}:00 — {{ count }} detections"><div class="bar" style="height:{{ height }}%"></div><div class="bar-label">{{ hour }}</div></div>
           {% endfor %}
         </div>
-        <div class="side-note">Hours use the timestamps saved by the station. The chart is descriptive, not a measure of species abundance.</div>
-        {% else %}
-        <div class="empty">Hourly activity will appear after detections are saved.</div>
-        {% endif %}
+        {% else %}<div class="empty">Hourly activity will appear when detections are available.</div>{% endif %}
       </div>
-      <div class="card">
-        <div class="kpi-label">Most frequent recent labels</div>
+      <div class="plain-panel">
+        <h3 class="panel-title">Most frequent candidate labels</h3><p class="panel-caption">Counts from the latest saved detections</p>
         {% if top_species %}
-        <div class="species-list">
-          {% for name, count, width in top_species %}
-          <div class="species-row">
-            <div class="species-name">{{ name }}</div><div class="species-count">{{ count }}</div>
-            <div class="track"><div class="fill" style="width: {{ width }}%"></div></div>
-          </div>
-          {% endfor %}
-        </div>
-        {% else %}
-        <div class="empty">No candidate labels yet.</div>
-        {% endif %}
+        <div class="species-list">{% for name, count, width in top_species %}
+          <div class="species-row"><div class="species-name">{{ name }}</div><div class="species-count">{{ count }}</div><div class="track"><div class="fill" style="width:{{ width }}%"></div></div></div>
+        {% endfor %}</div>
+        {% else %}<div class="empty">No candidate labels have been saved yet.</div>{% endif %}
       </div>
     </div>
   </section>
 
-  <section id="detections">
-    <div class="section-head"><div><h2>Recent sound detections</h2><p>AI predictions are candidates, not confirmed observations.</p></div></div>
-    <div class="card table-card">
-      <div class="table-top"><h2>Detection log</h2><input class="search" id="detectionSearch" type="search" placeholder="Filter detections…" aria-label="Filter detections"></div>
-      {% if detections %}
-      <div class="table-scroll">
-        <table id="detectionTable">
-          <thead><tr><th>Model</th><th>Type</th><th>Candidate label</th><th>Scientific name</th><th>Confidence</th><th>Time</th><th>Recording</th></tr></thead>
-          <tbody>
-          {% for d in detections %}
-          <tr>
-            <td>{{ d.model_name }}</td><td><span class="pill">{{ d.category }}</span></td>
-            <td><strong>{{ d.species }}</strong></td>
-            <td class="muted">{{ d.scientific_name if d.scientific_name else "—" }}</td>
-            <td>{% if d.confidence is not none %}{{ "%.1f"|format(d.confidence * 100) }}%{% else %}—{% endif %}</td>
-            <td>{{ d.created_at }}</td><td class="muted">{{ d.file_path }}</td>
-          </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% else %}
-      <div class="empty">No detections have been saved yet. Check the analysis settings and logs.</div>
-      {% endif %}
-    </div>
+  <section class="section" id="detections">
+    <div class="section-head"><h2>Detection record</h2><p>Model outputs are candidates, not confirmed observations</p></div>
+    <div class="table-top"><h3>Recent sound detections</h3><input class="search" id="detectionSearch" type="search" placeholder="Filter this table" aria-label="Filter detections"></div>
+    {% if detections %}
+    <div class="table-wrap"><table id="detectionTable">
+      <thead><tr><th>Model</th><th>Group</th><th>Candidate label</th><th>Scientific name</th><th>Score</th><th>Time</th></tr></thead>
+      <tbody>{% for d in detections %}<tr>
+        <td>{{ d.model_name }}</td><td><span class="pill">{{ d.category }}</span></td><td><strong>{{ d.species }}</strong></td><td class="muted">{{ d.scientific_name if d.scientific_name else "—" }}</td>
+        <td>{% if d.confidence is not none %}{{ "%.1f"|format(d.confidence * 100) }}%{% else %}—{% endif %}</td><td>{{ d.created_at }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="empty">No detections have been saved. Recording can still be active while classification is disabled.</div>{% endif %}
   </section>
 
-  <section id="recordings">
-    <div class="section-head"><div><h2>Recording archive</h2><p>Audio measurements saved with each recording</p></div></div>
-    <div class="card table-card">
-      {% if recordings %}
-      <div class="table-scroll">
-        <table>
-          <thead><tr><th>Started</th><th>Duration (s)</th><th>Size (bytes)</th><th>Relative level</th><th>RMS amplitude</th><th>Peak amplitude</th><th>Pi CPU (°C)</th></tr></thead>
-          <tbody>
-          {% for r in recordings %}
-          <tr>
-            <td>{{ r.started_at }}</td>
-            <td>{{ r.duration_seconds if r.duration_seconds is not none else "—" }}</td>
-            <td>{{ r.size_bytes if r.size_bytes is not none else "—" }}</td>
-            <td>{{ r.sound_level if r.sound_level else "—" }}</td>
-            <td>{{ r.audio_rms if r.audio_rms is not none else "—" }}</td>
-            <td>{{ r.audio_peak if r.audio_peak is not none else "—" }}</td>
-            <td>{{ r.cpu_temperature_c if r.cpu_temperature_c is not none else "—" }}</td>
-          </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% else %}
-      <div class="empty">No recordings have been saved yet.</div>
-      {% endif %}
-    </div>
+  <section class="section" id="recordings">
+    <div class="section-head"><h2>Recording archive</h2><p>Listen to the source audio and inspect its measurements</p></div>
+    {% if recordings %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Recorded at</th><th>Listen</th><th>Length</th><th>File size</th><th>Relative level</th><th>RMS</th><th>Peak</th><th>Pi temperature</th></tr></thead>
+      <tbody>{% for r in recordings %}<tr>
+        <td>{{ r.started_at }}</td><td><audio class="recording-player" controls preload="none" src="{{ url_for('recording_audio', recording_id=r.id) }}">Audio playback is not supported by this browser.</audio></td>
+        <td>{{ r.duration_seconds if r.duration_seconds is not none else "—" }} s</td><td>{{ r.size_bytes if r.size_bytes is not none else "—" }}</td><td>{{ r.sound_level if r.sound_level else "—" }}</td>
+        <td>{{ r.audio_rms if r.audio_rms is not none else "—" }}</td><td>{{ r.audio_peak if r.audio_peak is not none else "—" }}</td><td>{{ r.cpu_temperature_c if r.cpu_temperature_c is not none else "—" }}{% if r.cpu_temperature_c is not none %} °C{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="empty">No recordings have been saved yet.</div>{% endif %}
   </section>
 
-  <div class="note">
-    <strong>Reading the data carefully:</strong> confidence is a model score, not a verified probability. RMS and peak are digital audio measurements, not calibrated decibels. CPU temperature is the Raspberry Pi's temperature, not outdoor air temperature. The microphone does not determine GPS coordinates.
-  </div>
+  <div class="note"><strong>Interpreting the measurements.</strong> A model confidence score is not a verified probability. RMS and peak are digital audio measurements, not calibrated decibels. CPU temperature is the Raspberry Pi temperature, not outdoor air temperature. The microphone does not determine GPS coordinates.</div>
   <footer class="footer">The Listening Box · Local-first acoustic biodiversity monitoring</footer>
 </main>
 <script>
@@ -325,9 +218,7 @@ td strong { font-weight: 700; }
   if (!search || !table) return;
   search.addEventListener("input", () => {
     const term = search.value.toLowerCase().trim();
-    table.querySelectorAll("tbody tr").forEach(row => {
-      row.hidden = !row.textContent.toLowerCase().includes(term);
-    });
+    table.querySelectorAll("tbody tr").forEach(row => { row.hidden = !row.textContent.toLowerCase().includes(term); });
   });
 })();
 </script>
@@ -335,20 +226,12 @@ td strong { font-weight: 700; }
 </html>
 """
 
-
 def _dashboard_context():
     detections = recent_detections()
     recordings = recent_recordings()
-
-    labels = Counter(
-        (d.get("species") or "Unknown") for d in detections
-    )
+    labels = Counter((d.get("species") or "Unknown") for d in detections)
     top_count = max(labels.values(), default=1)
-    top_species = [
-        (name, count, round(count / top_count * 100))
-        for name, count in labels.most_common(6)
-    ]
-
+    top_species = [(name, count, round(count / top_count * 100)) for name, count in labels.most_common(6)]
     hourly = Counter()
     for detection in detections:
         timestamp = detection.get("created_at") or ""
@@ -357,23 +240,10 @@ def _dashboard_context():
         except (TypeError, ValueError):
             continue
         hourly[hour] += 1
-
     max_hourly = max(hourly.values(), default=1)
-    hourly_values = [
-        (hour, hourly[hour], max(4, round(hourly[hour] / max_hourly * 100)))
-        for hour in range(24)
-    ] if hourly else []
-
-    confidences = [
-        float(d["confidence"])
-        for d in detections
-        if d.get("confidence") is not None
-    ]
-    average_confidence = (
-        f"{sum(confidences) / len(confidences) * 100:.1f}%"
-        if confidences else "—"
-    )
-
+    hourly_values = [(hour, hourly[hour], max(4, round(hourly[hour] / max_hourly * 100))) for hour in range(24)] if hourly else []
+    confidences = [float(d["confidence"]) for d in detections if d.get("confidence") is not None]
+    average_confidence = f"{sum(confidences) / len(confidences) * 100:.1f}%" if confidences else "—"
     latest = recordings[0].get("started_at") if recordings else None
     if latest:
         latest_recording = latest[11:16] if len(latest) >= 16 else latest
@@ -381,33 +251,41 @@ def _dashboard_context():
     else:
         latest_recording = "—"
         latest_recording_note = "No saved recordings yet"
-
+    station_health = get_station_health()
     return {
-        "detections": detections,
-        "recordings": recordings,
-        "species_count": len(labels),
-        "average_confidence": average_confidence,
-        "top_species": top_species,
-        "hourly_values": hourly_values,
-        "latest_recording": latest_recording,
-        "latest_recording_note": latest_recording_note,
+        "station_health": station_health, "detections": detections, "recordings": recordings,
+        "species_count": len(labels), "average_confidence": average_confidence,
+        "top_species": top_species, "hourly_values": hourly_values,
+        "latest_recording": latest_recording, "latest_recording_note": latest_recording_note,
     }
-
 
 @app.route("/")
 def index():
     return render_template_string(HTML, **_dashboard_context())
 
+@app.route("/recordings/<int:recording_id>/audio")
+def recording_audio(recording_id):
+    with get_connection() as conn:
+        row = conn.execute("SELECT file_path FROM recordings WHERE id = ?", (recording_id,)).fetchone()
+    if row is None:
+        abort(404)
+    audio_path = Path(row["file_path"]).resolve()
+    recordings_root = RECORDINGS_DIR.resolve()
+    if not audio_path.is_relative_to(recordings_root) or not audio_path.is_file():
+        abort(404)
+    return send_file(audio_path, mimetype="audio/wav", as_attachment=False, conditional=True)
+
+@app.route("/api/station-health")
+def api_station_health():
+    return jsonify(get_station_health())
 
 @app.route("/api/detections")
 def api_detections():
     return jsonify(recent_detections())
 
-
 @app.route("/api/recordings")
 def api_recordings():
     return jsonify(recent_recordings())
-
 
 if __name__ == "__main__":
     initialize_database()

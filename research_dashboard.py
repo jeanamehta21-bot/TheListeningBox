@@ -8,32 +8,39 @@ from datetime import date, datetime, timedelta
 from flask import Blueprint, abort, redirect, render_template_string, request, url_for
 from database import get_connection
 from config import LATITUDE, LONGITUDE
+from station_health import get_station_health
 
 research = Blueprint("research", __name__)
 
 BASE = """
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f1e8">
 <title>{{ title }} · The Listening Box</title>
 <style>
-:root{color-scheme:light;--bg:#f2f6f4;--panel:#fff;--ink:#193334;--muted:#6b8180;--line:#dce8e5;--teal:#187c73;--mint:#e4f2ed}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}
-main{max-width:1200px;margin:auto;padding:28px 22px 50px}.top{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:22px}
-.brand{font-weight:800;letter-spacing:.08em;text-transform:uppercase}.sub,.muted{color:var(--muted);font-size:12px}
-nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 26px}nav a,.btn{border:1px solid var(--line);border-radius:999px;padding:7px 12px;text-decoration:none;color:var(--ink);background:var(--panel);font-size:12px}
-h1{font-size:30px;letter-spacing:-.04em;margin:8px 0}h2{font-size:17px;margin:0 0 12px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0;overflow:auto}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
-.metric{font-size:27px;font-weight:800}.eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:800}
-table{border-collapse:collapse;width:100%;min-width:620px}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line);font-size:12px}th{color:var(--muted);text-transform:uppercase;font-size:10px}
-input,select,button{font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
-button{background:var(--teal);color:white;border:0;cursor:pointer}.bar{height:8px;background:var(--mint);border-radius:8px;overflow:hidden}.bar span{display:block;height:100%;background:var(--teal)}
-.notice{background:var(--mint);padding:12px 14px;border-radius:10px;color:#315b53;font-size:12px}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0d1d1d;--panel:#142827;--ink:#e2efeb;--muted:#9bb2ac;--line:#294744;--mint:#1b3c37}.notice{color:#c3ded3}}
+:root{color-scheme:light;--paper:#f4f1e8;--surface:#fbfaf6;--ink:#202b22;--muted:#74796d;--line:#d9d8ca;--green:#355b43;--green-soft:#e5eadf;--rust:#a65f3d;--serif:Georgia,"Times New Roman",serif;--sans:"Avenir Next",Avenir,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.6 var(--sans)}
+main{max-width:1160px;margin:auto;padding:0 36px 54px}.top{min-height:78px;display:flex;justify-content:space-between;gap:16px;align-items:center;border-bottom:1px solid var(--line)}
+.brand{font:600 18px var(--serif)}.sub,.muted{color:var(--muted);font-size:11px}.brand+.sub{letter-spacing:.12em;text-transform:uppercase}
+nav{display:flex;flex-wrap:wrap;gap:0;margin:0 0 38px;border-bottom:1px solid var(--line)}
+nav a{padding:13px 17px 12px 0;margin-right:20px;text-decoration:none;color:var(--muted);font-size:10px;letter-spacing:.07em;text-transform:uppercase}
+nav a:hover{color:var(--green)}
+h1{font:400 clamp(34px,5vw,52px)/1.05 var(--serif);letter-spacing:-.04em;margin:38px 0 7px}
+h2{font:400 20px var(--serif);margin:0 0 13px}.eyebrow{font-size:9px;text-transform:uppercase;letter-spacing:.14em;color:var(--rust);font-weight:700}
+.panel{background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:18px 0;margin:18px 0;overflow-x:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:22px}
+.metric{font:400 32px var(--serif);font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;min-width:620px}th,td{text-align:left;padding:11px 12px 11px 0;border-bottom:1px solid #e3e1d7;font-size:11px;vertical-align:middle}th{color:var(--muted);text-transform:uppercase;font-size:9px;letter-spacing:.12em}
+input,select,button{font:12px var(--sans);padding:8px 10px;border:1px solid #c9c8b9;border-radius:2px;background:var(--surface);color:var(--ink)}
+button{background:var(--green);color:white;border-color:var(--green);cursor:pointer}
+.bar{height:4px;background:#e4e2d7;border-radius:0;overflow:hidden}.bar span{display:block;height:100%;background:var(--green)}
+.notice{border-left:2px solid var(--rust);padding:10px 14px;background:#eeece2;color:#62695d;font-size:11px}
+a.btn{color:var(--green)}
+@media(max-width:650px){main{padding:0 17px 36px}.top{align-items:flex-start;flex-direction:column;justify-content:center;padding:15px 0;gap:4px}nav{margin-bottom:28px}nav a{margin-right:14px;padding:10px 0}.grid{gap:8px}}
 </style></head><body><main>
-<div class="top"><div><div class="brand">The Listening Box</div><div class="sub">Acoustic biodiversity research station</div></div><div class="sub">Local data · private by default</div></div>
-<nav><a href="/">Today</a><a href="/activity">Activity</a><a href="/timeline">Timeline</a><a href="/species">Species</a><a href="/review">Review</a><a href="/insights">Insights</a><a href="/weather">Weather</a><a href="/year">Year in review</a><a href="/health">Station health</a></nav>
-<h1>{{ title }}</h1><div class="sub">{{ subtitle }}</div>
+<div class="top"><div><div class="brand">The Listening Box</div><div class="sub">Field journal · Acoustic biodiversity</div></div><div class="sub">Local data · Research records</div></div>
+<nav><a href="/">Overview</a><a href="/activity">Activity</a><a href="/timeline">Timeline</a><a href="/species">Species</a><a href="/review">Review</a><a href="/insights">Insights</a><a href="/weather">Weather</a><a href="/health">Station</a></nav>
+<div class="eyebrow">Field journal / {{ title }}</div><h1>{{ title }}</h1><div class="sub">{{ subtitle }}</div>
 {{ body|safe }}
 </main></body></html>
 """
@@ -145,10 +152,34 @@ def year():
 @research.get("/health")
 def health():
     with get_connection() as c:
-        recordings=c.execute("SELECT COUNT(*) FROM recordings").fetchone()[0]
-        detections=c.execute("SELECT COUNT(*) FROM detections").fetchone()[0]
-        latest=c.execute("SELECT MAX(started_at) FROM recordings").fetchone()[0]
-        reviews=c.execute("SELECT COUNT(*) FROM detection_reviews").fetchone()[0]
-        weather=c.execute("SELECT COUNT(*) FROM weather_observations").fetchone()[0]
-    body="""<div class="grid">{% for label,value in metrics %}<section class="panel"><div class="eyebrow">{{label}}</div><div class="metric">{{value}}</div></section>{% endfor %}</div><section class="panel"><h2>Interpretation</h2><p>This page checks database records, not the live microphone, network, disk, or scheduler service. Use the Pi's service logs for operational diagnostics.</p></section>"""
-    return page("Station health","Database-level status only; no live hardware claims.",body,metrics=[("Saved recordings",recordings),("Saved candidate detections",detections),("Reviewed detections",reviews),("Weather hours stored",weather),("Latest recording",latest or "—")])
+        recordings = c.execute("SELECT COUNT(*) FROM recordings").fetchone()[0]
+        detections = c.execute("SELECT COUNT(*) FROM detections").fetchone()[0]
+        reviews = c.execute("SELECT COUNT(*) FROM detection_reviews").fetchone()[0]
+        weather = c.execute("SELECT COUNT(*) FROM weather_observations").fetchone()[0]
+    live = get_station_health()
+    metrics = [
+        ("Scheduler service", "Active" if live["scheduler_active"] else "Not active"),
+        ("Latest audio file", "Available" if live["latest_recording_exists"] else "Missing"),
+        ("Latest recording", live["latest_recording"] or "—"),
+        ("Recording age (minutes)", live["recording_age_minutes"] if live["recording_age_minutes"] is not None else "—"),
+        ("Free storage (GB)", live["disk_free_gb"] if live["disk_free_gb"] is not None else "—"),
+        ("Saved recordings", recordings),
+        ("Saved candidate detections", detections),
+        ("Reviewed detections", reviews),
+        ("Weather hours stored", weather),
+    ]
+    body = """<div class="notice">Operational checks are read directly from systemd, the latest saved audio file, and filesystem storage. They do not measure microphone sensitivity or guarantee that recorded audio contains identifiable wildlife.</div>
+    <div class="grid">{% for label,value in metrics %}<section class="panel"><div class="eyebrow">{{label}}</div><div class="metric">{{value}}</div></section>{% endfor %}</div>
+    <section class="panel"><h2>Overall station status: {{status|replace('_',' ')|title}}</h2>
+    <p>Scheduler: {{'active' if scheduler_active else 'not active'}} · Latest recording file: {{'available' if file_exists else 'missing'}} · Recording freshness: {{'recent' if fresh else 'stale or unavailable'}}</p>
+    <p class="muted">The scheduler is considered current when the most recent recording is within approximately two recording intervals. A fresh recording and an active service are separate checks.</p></section>"""
+    return page(
+        "Station health",
+        "Live service, recording-file, and storage checks alongside database totals.",
+        body,
+        metrics=metrics,
+        status=live["status"],
+        scheduler_active=live["scheduler_active"],
+        file_exists=live["latest_recording_exists"],
+        fresh=live["recording_fresh"],
+    )

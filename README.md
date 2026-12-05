@@ -211,3 +211,74 @@ python weather_sync.py
 The sync retrieves the previous seven days plus the near-term forecast and stores hourly temperature, humidity, precipitation, wind speed, and weather code in a separate SQLite table. Re-run it periodically to refresh the history. No coordinates are committed to the public repository.
 
 The review queue, timeline, activity charts, species index, and yearly summary are based on existing database fields. They do not yet provide audio playback, spectrograms, photo galleries, verified eBird exports, live streaming, or ecological health scores. Those require additional validated data and/or services and should not be represented as available until implemented and tested.
+
+## Automatic startup on the Raspberry Pi
+
+After the base install and after connecting the USB microphone, run:
+
+    bash scripts/setup_services.sh
+
+The setup script lists ALSA devices, asks which device to use, and performs a real three-second microphone test. It stops without installing services if the test fails. It then installs two systemd services:
+
+- listening-box.service: records a 30-second WAV every 10 minutes and saves measurements/database rows.
+- listening-box-dashboard.service: runs the local Flask research dashboard.
+
+The dashboard bind prompt defaults to 0.0.0.0 for access from another device on the same trusted network. Choose 127.0.0.1 for Pi-only access. Never forward port 5000 to the public internet.
+
+Check both services:
+
+    sudo systemctl status listening-box.service
+    sudo systemctl status listening-box-dashboard.service
+    journalctl -u listening-box.service -f
+
+Open http://PI_IP:5000 from a device on the same trusted network, replacing PI_IP with the address shown by hostname -I. The Station Health page checks the scheduler, latest saved recording file, and free storage. A successful microphone test confirms that audio can be recorded; it does not confirm that the microphone is positioned well for bird calls.
+
+BirdNET and YAMNet remain disabled on the Raspberry Pi by default. Record first; analyze copies of the WAV files on a capable computer. Back up data/listeningbox.db and recordings/ before replacing code or storage.
+
+To stop automatic recording:
+
+    sudo systemctl disable --now listening-box.service listening-box-dashboard.service
+
+## Automatic Pi → BirdNET → dashboard pipeline
+
+The Raspberry Pi 3 records WAV files and keeps the dashboard/database. BirdNET runs on a separate capable computer. The sync worker pulls completed recordings over SSH, runs BirdNET on new files, sends normalized result CSVs back to the Pi, and imports those CSVs into the Pi's existing SQLite database. The dashboard reads that same database.
+
+### One-time setup on the analysis computer
+
+1. Clone this repository on the Windows computer that will run BirdNET.
+2. Install a supported Python version and the BirdNET dependencies in a virtual environment:
+
+       py -3.11 -m venv .venv
+       .venv\\Scripts\\Activate.ps1
+       python -m pip install --upgrade pip
+       python -m pip install -r requirements-ai.txt
+
+3. Make sure OpenSSH `ssh` and `scp` are available and that you can connect to the Pi without an interactive password prompt. Use an SSH key for the computer-to-Pi connection; do not put passwords or private keys in this repository.
+4. On the Pi, update the repository to this branch and install the base app. The Pi does not need BirdNET installed.
+5. Set these environment variables in the analysis computer's PowerShell session:
+
+       $env:LISTENING_BOX_PI_HOST = 'pi-user@listening-box-pi.local'
+       $env:LISTENING_BOX_PI_DIR = '~/TheListeningBox'
+       # Optional if your SSH key is not the default key:
+       $env:LISTENING_BOX_SSH_KEY = "$HOME\\.ssh\\id_ed25519"
+
+6. Run one complete test cycle:
+
+       python sync_birdnet.py
+
+7. If it completes correctly, keep the worker running:
+
+       python sync_birdnet.py --watch --interval 120
+
+The worker only transfers WAV files older than one minute, checks file sizes, and atomically places complete copies in the analysis folder. It preserves date folders, analyzes each WAV once, stores the BirdNET CSV beside its date folder, returns CSVs to the Pi, and runs the idempotent CSV importer. The importer matches each CSV to the original recording, timestamps detections using the recording start plus BirdNET segment offset, and writes candidate detections into the existing `detections` table. The dashboard refreshes from SQLite automatically.
+
+### What to check
+
+- On the analysis computer, the worker log should show transferred WAVs, BirdNET analysis, and uploaded CSVs.
+- On the Pi, `python3 import_birdnet_csv.py --csv-dir birdnet-results` should report imported candidates and zero unmatched rows.
+- On the dashboard, candidate detections should appear with model `BirdNET` and category `bird`.
+- Listen to each candidate in the review page before marking it confirmed. BirdNET predictions remain candidates, not verified observations.
+
+### Important
+
+The worker cannot connect until SSH access to the Pi is enabled and the Pi is reachable on the same network. BirdNET model installation and first model download require internet access and may take longer than ten minutes. The ten-minute target is for configuring the pipeline, not a guarantee that model setup or analysis finishes within ten minutes. Keep the worker on the analysis computer; do not try to run BirdNET 3 on the Pi 3.

@@ -9,6 +9,7 @@ import csv
 import logging
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -17,15 +18,23 @@ from config import BIRDNET_ENABLED, BIRDNET_MIN_CONFIDENCE
 logger = logging.getLogger("listeningbox")
 
 
-def _analyzer_command():
-    """Return the installed official BirdNET-Analyzer command."""
+def _birdnet_command():
+    """Find the installed BirdNET CLI without importing the shadowed package."""
     command = shutil.which("birdnet-analyze")
-    if command is None:
-        raise RuntimeError(
-            "BirdNET-Analyzer is not installed in this Python environment. "
-            "Install it with: python -m pip install -r requirements-ai.txt"
-        )
-    return command
+    if command:
+        return command
+
+    # Also check beside the active interpreter (typical Windows venv layout).
+    executable_name = "birdnet-analyze.exe" if sys.platform == "win32" else "birdnet-analyze"
+    candidate = Path(sys.executable).resolve().parent / executable_name
+    if candidate.is_file():
+        return str(candidate)
+
+    raise RuntimeError(
+        "Could not find the 'birdnet-analyze' command. Install "
+        "requirements-ai.txt in the active Python environment and ensure "
+        "that environment's Scripts directory is on PATH."
+    )
 
 
 def analyze_audio(audio_file):
@@ -39,8 +48,7 @@ def analyze_audio(audio_file):
         logger.error("BirdNET audio file does not exist: %s", audio_path)
         return []
 
-    command = _analyzer_command()
-
+    command = _birdnet_command()
     with tempfile.TemporaryDirectory(prefix="listeningbox-birdnet-") as temp:
         output_dir = Path(temp)
         args = [
@@ -48,7 +56,7 @@ def analyze_audio(audio_file):
             str(audio_path),
             "--birdnet", "3.0",
             "--min_conf", str(BIRDNET_MIN_CONFIDENCE),
-            "--threads", "1",
+            "--n_workers", "1",
             "--batch_size", "1",
             "--merge_consecutive", "0",
             "--rtype", "csv",
@@ -70,13 +78,20 @@ def analyze_audio(audio_file):
                 f"(exit {completed.returncode}): {detail[-4000:]}"
             )
 
-        result_files = list(output_dir.glob("*.BirdNET.results.csv"))
+        # BirdNET 3.0 may write a CombinedTable alongside a parameter
+        # report. Prefer the actual combined detections table explicitly.
+        result_files = list(output_dir.glob("*CombinedTable.csv"))
         if not result_files:
-            result_files = list(output_dir.glob("*.csv"))
+            result_files = list(output_dir.glob("*.BirdNET.results.csv"))
+        if not result_files:
+            result_files = [
+                path for path in output_dir.glob("*.csv")
+                if "params" not in path.name.lower()
+            ]
         if len(result_files) != 1:
             raise RuntimeError(
                 "BirdNET-Analyzer did not produce exactly one results CSV "
-                f"for {audio_path.name}; found {len(result_files)}."
+                f"for {audio_path.name}; found {[p.name for p in result_files]}."
             )
 
         detections = []
@@ -100,6 +115,13 @@ def analyze_audio(audio_file):
                     continue
                 common_name = row["Common name"].strip()
                 scientific_name = row["Scientific name"].strip()
+
+                # BirdNET's combined table can include human-sound labels.
+                # The Listening Box is a wildlife monitor, so do not store
+                # human labels as wildlife detections.
+                if scientific_name.casefold() == "homo sapiens" or common_name.casefold() == "human":
+                    continue
+
                 detections.append({
                     "model_name": "BirdNET",
                     "category": "bird",

@@ -47,5 +47,5 @@ YAMNET_MODEL_URL = "https://tfhub.dev/google/yamnet/1"
 # Dashboard access.
 # 0.0.0.0 permits access from devices on the reachable network.
 # Do not expose the development server directly to the public internet.
-HOST = "0.0.0.0"
+HOST = os.getenv("LISTENING_BOX_HOST", "127.0.0.1")
 PORT = 5000

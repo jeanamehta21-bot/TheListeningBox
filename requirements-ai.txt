@@ -1,4 +1,3 @@
-# Optional AI dependencies for The Listening Box.
-# Install this on a capable analysis computer, not the Raspberry Pi 3.
-# The official Analyzer installs its compatible BirdNET runtime dependencies.
+# BirdNET analysis dependencies for the separate desktop analysis computer.
+# Do not install this file on the Raspberry Pi 3.
 birdnet_analyzer>=2.4.0
