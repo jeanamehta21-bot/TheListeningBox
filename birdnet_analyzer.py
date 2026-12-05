@@ -7,6 +7,7 @@ official birdnet_analyzer package and its birdnet-analyze command first.
 
 import csv
 import logging
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,25 @@ from pathlib import Path
 from config import BIRDNET_ENABLED, BIRDNET_MIN_CONFIDENCE
 
 logger = logging.getLogger("listeningbox")
+
+
+def _birdnet_command():
+    """Find the installed BirdNET CLI without importing the shadowed package."""
+    command = shutil.which("birdnet-analyze")
+    if command:
+        return command
+
+    # Also check beside the active interpreter (typical Windows venv layout).
+    executable_name = "birdnet-analyze.exe" if sys.platform == "win32" else "birdnet-analyze"
+    candidate = Path(sys.executable).resolve().parent / executable_name
+    if candidate.is_file():
+        return str(candidate)
+
+    raise RuntimeError(
+        "Could not find the 'birdnet-analyze' command. Install "
+        "requirements-ai.txt in the active Python environment and ensure "
+        "that environment's Scripts directory is on PATH."
+    )
 
 
 def analyze_audio(audio_file):
@@ -28,12 +48,11 @@ def analyze_audio(audio_file):
         logger.error("BirdNET audio file does not exist: %s", audio_path)
         return []
 
-
+    command = _birdnet_command()
     with tempfile.TemporaryDirectory(prefix="listeningbox-birdnet-") as temp:
         output_dir = Path(temp)
         args = [
-            sys.executable,
-            "-m", "birdnet_analyzer.analyze",
+            command,
             str(audio_path),
             "--birdnet", "3.0",
             "--min_conf", str(BIRDNET_MIN_CONFIDENCE),
