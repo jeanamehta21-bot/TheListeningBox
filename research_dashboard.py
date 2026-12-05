@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 from flask import Blueprint, abort, redirect, render_template_string, request, url_for
 from database import get_connection
 from config import LATITUDE, LONGITUDE
+from station_health import get_station_health
 
 research = Blueprint("research", __name__)
 
@@ -145,10 +146,34 @@ def year():
 @research.get("/health")
 def health():
     with get_connection() as c:
-        recordings=c.execute("SELECT COUNT(*) FROM recordings").fetchone()[0]
-        detections=c.execute("SELECT COUNT(*) FROM detections").fetchone()[0]
-        latest=c.execute("SELECT MAX(started_at) FROM recordings").fetchone()[0]
-        reviews=c.execute("SELECT COUNT(*) FROM detection_reviews").fetchone()[0]
-        weather=c.execute("SELECT COUNT(*) FROM weather_observations").fetchone()[0]
-    body="""<div class="grid">{% for label,value in metrics %}<section class="panel"><div class="eyebrow">{{label}}</div><div class="metric">{{value}}</div></section>{% endfor %}</div><section class="panel"><h2>Interpretation</h2><p>This page checks database records, not the live microphone, network, disk, or scheduler service. Use the Pi's service logs for operational diagnostics.</p></section>"""
-    return page("Station health","Database-level status only; no live hardware claims.",body,metrics=[("Saved recordings",recordings),("Saved candidate detections",detections),("Reviewed detections",reviews),("Weather hours stored",weather),("Latest recording",latest or "—")])
+        recordings = c.execute("SELECT COUNT(*) FROM recordings").fetchone()[0]
+        detections = c.execute("SELECT COUNT(*) FROM detections").fetchone()[0]
+        reviews = c.execute("SELECT COUNT(*) FROM detection_reviews").fetchone()[0]
+        weather = c.execute("SELECT COUNT(*) FROM weather_observations").fetchone()[0]
+    live = get_station_health()
+    metrics = [
+        ("Scheduler service", "Active" if live["scheduler_active"] else "Not active"),
+        ("Latest audio file", "Available" if live["latest_recording_exists"] else "Missing"),
+        ("Latest recording", live["latest_recording"] or "—"),
+        ("Recording age (minutes)", live["recording_age_minutes"] if live["recording_age_minutes"] is not None else "—"),
+        ("Free storage (GB)", live["disk_free_gb"] if live["disk_free_gb"] is not None else "—"),
+        ("Saved recordings", recordings),
+        ("Saved candidate detections", detections),
+        ("Reviewed detections", reviews),
+        ("Weather hours stored", weather),
+    ]
+    body = """<div class="notice">Operational checks are read directly from systemd, the latest saved audio file, and filesystem storage. They do not measure microphone sensitivity or guarantee that recorded audio contains identifiable wildlife.</div>
+    <div class="grid">{% for label,value in metrics %}<section class="panel"><div class="eyebrow">{{label}}</div><div class="metric">{{value}}</div></section>{% endfor %}</div>
+    <section class="panel"><h2>Overall station status: {{status|replace('_',' ')|title}}</h2>
+    <p>Scheduler: {{'active' if scheduler_active else 'not active'}} · Latest recording file: {{'available' if file_exists else 'missing'}} · Recording freshness: {{'recent' if fresh else 'stale or unavailable'}}</p>
+    <p class="muted">The scheduler is considered current when the most recent recording is within approximately two recording intervals. A fresh recording and an active service are separate checks.</p></section>"""
+    return page(
+        "Station health",
+        "Live service, recording-file, and storage checks alongside database totals.",
+        body,
+        metrics=metrics,
+        status=live["status"],
+        scheduler_active=live["scheduler_active"],
+        file_exists=live["latest_recording_exists"],
+        fresh=live["recording_fresh"],
+    )
