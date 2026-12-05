@@ -49,7 +49,7 @@ class PiSync:
         # Ignore files modified in the last minute so an active arecord write is never copied.
         listing = self.ssh(
             f"cd {remote} && printf '%s\\n' \"$(pwd)\" && "
-            "find recordings -type f -name '*.wav' -mmin +1 -printf '%s\\t%P\\n' | sort"
+            "find recordings -type f -name '*.wav' -mmin +1 -printf '%s\t%P\\n' | sort"
         )
         lines = listing.splitlines()
         if not lines:
