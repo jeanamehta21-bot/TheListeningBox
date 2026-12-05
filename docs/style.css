@@ -17,3 +17,41 @@ a{color:inherit}.app-shell{min-height:100vh}.sidebar{position:fixed;inset:0 auto
 @media(max-width:1000px){.sidebar{width:195px}.main-content{margin-left:195px;padding-inline:25px}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.metric-card:nth-child(2){border-right:0}.metric-card:nth-child(3),.metric-card:nth-child(4){border-top:1px solid var(--line)}.bird-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.sidebar{position:sticky;top:0;width:auto;height:auto;inset:auto;padding:9px 12px;flex-direction:row;align-items:center;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:0;margin-right:auto;gap:8px}.brand-mark{width:23px;height:23px}.brand strong{font-size:10px}.brand small{font-size:7px}.side-label,.side-bottom{display:none}.side-nav{display:flex;gap:2px;overflow-x:auto}.side-nav a{padding:7px 8px;font-size:0;gap:0;white-space:nowrap}.side-nav a span{font-size:8px}.main-content{margin:0;padding:20px 17px 30px}.welcome{grid-template-columns:1fr;padding:23px;min-height:0}.welcome-art{position:absolute;right:4px;bottom:5px;width:145px;opacity:.28}.welcome-copy{max-width:80%}.page-top{align-items:flex-start}.page-top h1{font-size:21px}.status{display:none}.insight-grid,.chart-grid{grid-template-columns:1fr}.section-heading{align-items:flex-start;flex-direction:column}.section-heading .search{width:100%;max-width:none}.section-note{display:none}}
 @media(max-width:430px){.main-content{padding-inline:12px}.report-link{font-size:8px;padding:7px}.welcome-copy{max-width:100%}.welcome-art{display:none}.welcome h2{font-size:30px}.metric-card{padding:12px 9px 12px 0;margin-right:9px}.metric-card>strong{font-size:25px}.metric-card>small{font-size:8px}.story-card,.quality-card,.content-card{padding:13px 0}.bird-grid{grid-template-columns:1fr}.report-card{align-items:flex-start;flex-direction:column}footer{flex-direction:column}}
+
+/* About Us — Mission 6 Possible */
+.about-hero{padding:44px 0 38px;border-bottom:1px solid var(--line)}
+.about-kicker{font-size:9px;font-weight:700;letter-spacing:.15em;color:var(--rust)}
+.about-hero h2{font:400 clamp(54px,8vw,92px)/.98 var(--serif);letter-spacing:-.07em;margin:24px 0 18px}
+.about-hero h2 em,.project-heading h2 em{color:var(--green2);font-style:italic}
+.about-lede{max-width:660px;color:#626f62;font-size:14px;line-height:1.8}
+.about-rule{display:flex;gap:25px;flex-wrap:wrap;margin-top:32px;padding-top:15px;border-top:1px solid var(--line);font-size:8px;letter-spacing:.14em;color:var(--muted)}
+.about-section{padding:54px 0;border-bottom:1px solid var(--line)}
+.about-intro{display:grid;grid-template-columns:.85fr 1.15fr;gap:36px}
+.about-section h2,.about-contact h2{font:400 clamp(29px,4vw,43px)/1.2 var(--serif);letter-spacing:-.05em;margin:8px 0}
+.about-copy{max-width:650px;color:#687366;font-size:11px;line-height:1.9}
+.about-copy p:first-child{margin-top:0}
+.project-section{background:#e9ebe1;margin:0 calc(clamp(22px,4.2vw,62px)*-1);padding:42px clamp(22px,4.2vw,62px) 48px;border:0}
+.project-label{display:flex;align-items:center;justify-content:space-between}.project-label>span{font-size:8px;letter-spacing:.16em;color:var(--green);border:1px solid #c4cdbd;padding:6px 9px}
+.project-heading{display:flex;align-items:end;justify-content:space-between;gap:20px}.project-heading h2{font-size:clamp(43px,6vw,68px);margin:8px 0 18px}.project-heading>p{font:italic 13px var(--serif);color:var(--green);max-width:180px}
+.project-copy{max-width:760px;color:#687366;font-size:11px;line-height:1.9}
+.project-principles{display:grid;grid-template-columns:repeat(3,1fr);gap:25px;margin-top:34px;border-top:1px solid #cbd1c4;padding-top:18px}
+.project-principles article>span,.team-values span{font-size:9px;color:var(--rust);letter-spacing:.12em}
+.project-principles h3{font:400 17px var(--serif);margin:8px 0 4px}.project-principles p{font-size:10px;color:#687366;line-height:1.7;margin:0}
+.team-description{max-width:560px;color:#687366;font-size:11px;line-height:1.8}
+.team-values{margin-top:25px;border-top:1px solid var(--line)}
+.team-values div{display:grid;grid-template-columns:60px 1fr;gap:15px;padding:13px 0;border-bottom:1px solid var(--line);align-items:center}
+.team-values strong{font:400 14px var(--serif)}
+.about-contact{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;padding:55px 0}
+.contact-panel{padding:20px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;align-items:flex-start}
+.contact-panel p{font-size:11px;line-height:1.8;color:#687366;margin:0 0 23px}
+.contact-panel>span{font-size:8px;letter-spacing:.14em;color:var(--rust);margin-bottom:6px}
+.contact-panel>a{font:400 20px var(--serif);color:var(--green);text-decoration:none;overflow-wrap:anywhere}
+.contact-panel>a:hover{text-decoration:underline}
+.contact-panel strong{font:400 15px var(--serif)}
+.contact-panel small{font-size:9px;color:var(--muted);margin-top:3px}
+.contact-divider{width:100%;height:1px;background:var(--line);margin:19px 0}
+.about-footer{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:17px;color:#8a9084;font-size:8px;letter-spacing:.06em}
+.about-footer>span:first-child{font-weight:700;letter-spacing:.14em}
+.about-footer a{color:var(--green);text-decoration:none}
+@media(max-width:720px){.about-intro,.about-contact{grid-template-columns:1fr}.project-heading{align-items:flex-start;flex-direction:column}.project-heading>p{max-width:none;margin:0 0 10px}.project-principles{grid-template-columns:1fr;gap:17px}.about-rule{gap:12px}.project-section{margin-inline:-17px;padding-inline:17px}}
+@media(max-width:430px){.about-hero h2{font-size:52px}.about-section{padding:38px 0}.project-section{padding:34px 12px}.about-footer{align-items:flex-start;flex-direction:column}}
