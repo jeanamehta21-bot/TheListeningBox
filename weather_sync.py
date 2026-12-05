@@ -24,7 +24,8 @@ def sync_weather():
     query = urlencode({
         "latitude": LATITUDE,
         "longitude": LONGITUDE,
-        "hourly": "temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,weather_code",
+        "hourly": "temperature_2m,relative_humidity_2m,precipitation,rain,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,dew_point_2m,weather_code",
+        "daily": "sunrise,sunset",
         "past_days": 7,
         "forecast_days": 1,
         "timezone": "auto",
@@ -35,10 +36,24 @@ def sync_weather():
 
     hourly = payload.get("hourly", {})
     times = hourly.get("time", [])
+    daily = payload.get("daily", {})
+    daily_times = daily.get("time", [])
     synced_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     init_research_tables()
     inserted = 0
     with get_connection() as conn:
+        for i, day in enumerate(daily_times):
+            sunrise_values = daily.get("sunrise") or []
+            sunset_values = daily.get("sunset") or []
+            sunrise = sunrise_values[i] if i < len(sunrise_values) else None
+            sunset = sunset_values[i] if i < len(sunset_values) else None
+            conn.execute("""
+                INSERT INTO daily_sun_times(observed_date, sunrise, sunset, synced_at)
+                VALUES(?,?,?,?)
+                ON CONFLICT(observed_date) DO UPDATE SET
+                  sunrise=excluded.sunrise, sunset=excluded.sunset, synced_at=excluded.synced_at
+            """, (day, sunrise, sunset, synced_at))
+
         for i, observed_at in enumerate(times):
             def value(key):
                 values = hourly.get(key) or []
@@ -46,8 +61,9 @@ def sync_weather():
             conn.execute("""
                 INSERT INTO weather_observations(
                   observed_at,temperature_c,relative_humidity,precipitation_mm,
-                  wind_speed_kmh,weather_code,synced_at
-                ) VALUES(?,?,?,?,?,?,?)
+                  wind_speed_kmh,weather_code,synced_at,cloud_cover_pct,wind_direction_deg,
+                  wind_gusts_kmh,surface_pressure_hpa,dew_point_c,rain_mm
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(observed_at) DO UPDATE SET
                   temperature_c=excluded.temperature_c,
                   relative_humidity=excluded.relative_humidity,
@@ -56,7 +72,7 @@ def sync_weather():
                   weather_code=excluded.weather_code,
                   synced_at=excluded.synced_at
             """, (observed_at, value("temperature_2m"), value("relative_humidity_2m"),
-                  value("precipitation"), value("wind_speed_10m"), value("weather_code"), synced_at))
+                  value("precipitation"), value("wind_speed_10m"), value("weather_code"), synced_at,\n                  value("cloud_cover"), value("wind_direction_10m"), value("wind_gusts_10m"),\n                  value("surface_pressure"), value("dew_point_2m"), value("rain")))
             inserted += 1
     print(f"Weather sync complete: {inserted} hourly records saved.")
 
