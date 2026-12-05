@@ -78,13 +78,20 @@ def analyze_audio(audio_file):
                 f"(exit {completed.returncode}): {detail[-4000:]}"
             )
 
-        result_files = list(output_dir.glob("*.BirdNET.results.csv"))
+        # BirdNET 3.0 may write a CombinedTable alongside a parameter
+        # report. Prefer the actual combined detections table explicitly.
+        result_files = list(output_dir.glob("*CombinedTable.csv"))
         if not result_files:
-            result_files = list(output_dir.glob("*.csv"))
+            result_files = list(output_dir.glob("*.BirdNET.results.csv"))
+        if not result_files:
+            result_files = [
+                path for path in output_dir.glob("*.csv")
+                if "params" not in path.name.lower()
+            ]
         if len(result_files) != 1:
             raise RuntimeError(
                 "BirdNET-Analyzer did not produce exactly one results CSV "
-                f"for {audio_path.name}; found {len(result_files)}."
+                f"for {audio_path.name}; found {[p.name for p in result_files]}."
             )
 
         detections = []
@@ -108,6 +115,13 @@ def analyze_audio(audio_file):
                     continue
                 common_name = row["Common name"].strip()
                 scientific_name = row["Scientific name"].strip()
+
+                # BirdNET's combined table can include human-sound labels.
+                # The Listening Box is a wildlife monitor, so do not store
+                # human labels as wildlife detections.
+                if scientific_name.casefold() == "homo sapiens" or common_name.casefold() == "human":
+                    continue
+
                 detections.append({
                     "model_name": "BirdNET",
                     "category": "bird",
