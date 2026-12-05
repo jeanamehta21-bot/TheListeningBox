@@ -54,9 +54,19 @@ def init_research_tables():
         CREATE TABLE IF NOT EXISTS weather_observations(
           observed_at TEXT PRIMARY KEY,
           temperature_c REAL, relative_humidity REAL, precipitation_mm REAL,
-          wind_speed_kmh REAL, weather_code INTEGER, synced_at TEXT NOT NULL
+          wind_speed_kmh REAL, weather_code INTEGER, synced_at TEXT NOT NULL,
+          cloud_cover_pct REAL, wind_direction_deg REAL, wind_gusts_kmh REAL,
+          surface_pressure_hpa REAL, dew_point_c REAL, rain_mm REAL
+        );
+        CREATE TABLE IF NOT EXISTS daily_sun_times(
+          observed_date TEXT PRIMARY KEY, sunrise TEXT, sunset TEXT, synced_at TEXT NOT NULL
         );
         """)
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(weather_observations)")}
+        for name in ("cloud_cover_pct", "wind_direction_deg", "wind_gusts_kmh",
+                     "surface_pressure_hpa", "dew_point_c", "rain_mm"):
+            if name not in existing:
+                conn.execute(f"ALTER TABLE weather_observations ADD COLUMN {name} REAL")
 
 @research.before_app_request
 def ensure_research_tables():
