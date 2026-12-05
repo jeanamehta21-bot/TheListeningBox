@@ -55,13 +55,15 @@ def main():
     analyzed = 0
     skipped = 0
     for audio_file in audio_files:
-        output_file = args.output_dir / f"{audio_file.stem}.BirdNET.results.csv"
+        relative_parent = audio_file.parent.relative_to(args.recordings_dir)
+        output_file = args.output_dir / relative_parent / f"{audio_file.stem}.BirdNET.results.csv"
         if output_file.exists() and not args.force:
             skipped += 1
             continue
 
         logging.info("Analyzing %s", audio_file)
         detections = analyze_audio(audio_file)
+        output_file.parent.mkdir(parents=True, exist_ok=True)
         with output_file.open("w", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(
                 handle,
