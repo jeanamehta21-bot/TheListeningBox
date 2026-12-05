@@ -30,7 +30,6 @@ class BirdNETAnalyzerAdapterTests(unittest.TestCase):
 
             with (
                 patch.object(birdnet_analyzer, "BIRDNET_ENABLED", True),
-                patch.object(birdnet_analyzer, "_analyzer_command", return_value="birdnet-analyze"),
                 patch.object(birdnet_analyzer.subprocess, "run", side_effect=fake_run),
             ):
                 results = birdnet_analyzer.analyze_audio(audio)
