@@ -48,7 +48,7 @@ def analyze_audio(audio_file):
             str(audio_path),
             "--birdnet", "3.0",
             "--min_conf", str(BIRDNET_MIN_CONFIDENCE),
-            "--threads", "1",
+            "--n_workers", "1",
             "--batch_size", "1",
             "--merge_consecutive", "0",
             "--rtype", "csv",
