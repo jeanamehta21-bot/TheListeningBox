@@ -57,9 +57,9 @@ class PiSync:
         project_root = lines[0]
         copied = 0
         for line in lines[1:]:
-            if "\\t" not in line:
+            if "\t" not in line:
                 continue
-            size_text, relative = line.split("\\t", 1)
+            size_text, relative = line.split("\t", 1)
             expected_size = int(size_text)
             local = self.recordings.joinpath(*relative.split("/"))
             if local.is_file() and local.stat().st_size == expected_size:
