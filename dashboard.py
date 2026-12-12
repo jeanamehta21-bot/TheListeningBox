@@ -1,5 +1,5 @@
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Flask, jsonify, render_template_string
 
@@ -206,23 +206,27 @@ td strong { font-weight: 700; }
     <a href="#overview">Overview</a>
     <a href="#activity">Activity</a>
     <a href="#detections">Detections</a>
-    <a href="#recordings">Recordings</a><a href="/activity">Analytics</a><a href="/timeline">Timeline</a><a href="/species">Species</a><a href="/review">Review</a><a href="/insights">Insights</a><a href="/weather">Weather</a><a href="/year">Year in review</a><a href="/health">Station health</a>
+    <a href="#recordings">Recordings</a><a href="/demo">Demo preview</a><a href="/activity">Analytics</a><a href="/timeline">Timeline</a><a href="/species">Species</a><a href="/review">Review</a><a href="/insights">Insights</a><a href="/weather">Weather</a><a href="/year">Year in review</a><a href="/health">Station health</a>
   </nav>
+
+  {% if demo_mode %}
+  <div class="note" style="border:1px solid #d9b66c;background:#fff7e5;color:#75551a;margin:0 0 18px"><strong>DEMONSTRATION MODE — SYNTHETIC EXAMPLES.</strong> These generated rows are illustrative only. They are not recordings, verified sightings, or real detections. Return to <a href="/">live research data</a>.</div>
+  {% endif %}
 
   <section id="overview">
     <div class="section-head">
       <div><h2>Station overview</h2><p>Recent saved activity · not lifetime totals</p></div>
     </div>
     <div class="kpis">
-      <div class="card"><div class="kpi-label">Detections shown</div><div class="kpi-value">{{ detections|length }}</div><div class="kpi-foot">Latest 100 database entries</div></div>
+      <div class="card"><div class="kpi-label">Detections shown</div><div class="kpi-value">{{ detections|length }}</div><div class="kpi-foot">{% if demo_mode %}Real entries plus generated examples{% else %}Latest 100 database entries{% endif %}</div></div>
       <div class="card"><div class="kpi-label">Recordings shown</div><div class="kpi-value">{{ recordings|length }}</div><div class="kpi-foot">Latest 30 saved recordings</div></div>
-      <div class="card"><div class="kpi-label">Candidate labels</div><div class="kpi-value">{{ species_count }}</div><div class="kpi-foot">Distinct labels in recent detections</div></div>
+      <div class="card"><div class="kpi-label">Candidate labels</div><div class="kpi-value">{{ species_count }}</div><div class="kpi-foot">{% if demo_mode %}Labels from existing database species{% else %}Distinct labels in recent detections{% endif %}</div></div>
       <div class="card"><div class="kpi-label">Average confidence</div><div class="kpi-value">{{ average_confidence }}</div><div class="kpi-foot">Recent model scores, when available</div></div>
     </div>
   </section>
 
   <section id="activity">
-    <div class="section-head"><div><h2>Activity patterns</h2><p>Distribution of the latest saved detections by hour</p></div></div>
+    <div class="section-head"><div><h2>Activity patterns</h2><p>{% if demo_mode %}Illustrative distribution including generated examples{% else %}Distribution of the latest saved detections by hour{% endif %}</p></div></div>
     <div class="columns">
       <div class="card">
         <div class="kpi-label">Detections by hour</div>
@@ -259,7 +263,7 @@ td strong { font-weight: 700; }
   </section>
 
   <section id="detections">
-    <div class="section-head"><div><h2>Recent sound detections</h2><p>AI predictions are candidates, not confirmed observations.</p></div></div>
+    <div class="section-head"><div><h2>Recent sound detections</h2><p>{% if demo_mode %}Generated examples are clearly marked DEMO.{% else %}AI predictions are candidates, not confirmed observations.{% endif %}</p></div></div>
     <div class="card table-card">
       <div class="table-top"><h2>Detection log</h2><input class="search" id="detectionSearch" type="search" placeholder="Filter detections…" aria-label="Filter detections"></div>
       {% if detections %}
@@ -336,9 +340,35 @@ td strong { font-weight: 700; }
 """
 
 
-def _dashboard_context():
+def _dashboard_context(demo_mode=False):
     detections = recent_detections()
     recordings = recent_recordings()
+
+    # Demo rows are temporary in-memory examples. They are never written to SQLite.
+    # Species names are drawn only from labels already present in the real database.
+    if demo_mode and detections:
+        species_examples = {}
+        for item in detections:
+            label = item.get("species") or "Unknown"
+            species_examples.setdefault(label, item)
+        source_items = list(species_examples.values())
+        generated = []
+        now = datetime.now()
+        for index in range(18):
+            source = source_items[index % len(source_items)]
+            sample = dict(source)
+            sample.update({
+                "id": f"DEMO-{index + 1}",
+                "model_name": "DEMO · synthetic example",
+                "created_at": (now - timedelta(minutes=37 * index)).isoformat(timespec="seconds"),
+                "confidence": round(0.54 + ((index * 7) % 39) / 100, 2),
+                "start_seconds": float((index * 3) % 25),
+                "end_seconds": float((index * 3) % 25 + 2),
+                "file_path": "DEMO SAMPLE — no audio recording",
+                "category": source.get("category") or "bird",
+            })
+            generated.append(sample)
+        detections = generated + detections
 
     labels = Counter(
         (d.get("species") or "Unknown") for d in detections
@@ -391,12 +421,18 @@ def _dashboard_context():
         "hourly_values": hourly_values,
         "latest_recording": latest_recording,
         "latest_recording_note": latest_recording_note,
+        "demo_mode": demo_mode,
     }
 
 
 @app.route("/")
 def index():
     return render_template_string(HTML, **_dashboard_context())
+
+
+@app.route("/demo")
+def demo():
+    return render_template_string(HTML, **_dashboard_context(demo_mode=True))
 
 
 @app.route("/api/detections")
